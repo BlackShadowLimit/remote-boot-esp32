@@ -1,0 +1,15 @@
+menu "Custon Wi-Fi Configuration"
+	
+	config CUSTOM_WIFI_SSID
+		string "Wi-Fi SSID"
+		default "name"
+		help
+			Secret Wi-Fi SSID for Remote Boot Component.
+
+	config CUSTOM_WIFI_PASSWORD
+		string "Wi-Fi Passowrd"
+		default "pwd"
+		help
+			Secret Wi-Fi Password for Remote Boot Component.
+
+endmenu
