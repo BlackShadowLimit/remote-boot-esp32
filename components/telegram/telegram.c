@@ -1,15 +1,21 @@
-#include <esp_err.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdint.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_err.h"
 #include "esp_log.h"
 #include "esp_http_client.h"
-#include "cJSON.h"
+#include "esp_crt_bundle.h" 
 #include "sdkconfig.h"
-#include "telegram.h"
+#include "cJSON.h"
+#include "telegram.h" 
+#include "lwip/sockets.h"
 
 static const char *TAG = "telegram_component";
 
 static char responseBuffer[2048];
+static int64_t g_last_update_id = 0;
 static int responseLen = 0;
 static esp_err_t commandResult = ESP_ERR_NOT_FOUND;
 
@@ -40,6 +46,12 @@ static void parseTelegramJson(const char *jsonStr) {
 		if (size > 0) {
 			cJSON *item = cJSON_GetArrayItem(result, size - 1);
 			cJSON *message = cJSON_GetObjectItem(item, "message");
+			cJSON *updateIdItem = cJSON_GetObjectItem(item, "update_id");
+
+			if (updateIdItem) {
+				g_last_update_id = (int64_t)updateIdItem -> valuedouble;
+			}
+
 			if (message) {
 				cJSON *from = cJSON_GetObjectItem(message, "from");
 				cJSON *text = cJSON_GetObjectItem(message, "text");
@@ -49,7 +61,7 @@ static void parseTelegramJson(const char *jsonStr) {
 
 					if (userId && (uint64_t)(userId -> valuedouble) == CONFIG_CUSTOM_TELEGRAM_USER_ID) {
 						if (strcmp(text -> valuestring, "/boot") == 0) {
-							ESP_LOGE(TAG, "Verified! Found secific command: [/boot]");
+							ESP_LOGI(TAG, "Verified! Found secific command: [/boot]");
 							commandResult = ESP_OK;
 						}
 					} else if (userId) {
@@ -63,16 +75,59 @@ static void parseTelegramJson(const char *jsonStr) {
 	cJSON_Delete(root);
 }
 
+static void send_wol_packet(void) {
+	uint8_t target_mac[6] = {0x10, 0xFF, 0xE0, 0xC0, 0xDE, 0x97};
+	uint8_t packet[102];
+
+	memset(packet, 0xFF, 6);
+	for(int i = 0; i < 16; i++) {
+		memcpy(&packet[6 + i*6], target_mac, 6);
+	}
+
+	int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+	if (sock < 0) {
+		ESP_LOGE("WOL", "Cannot create Socket: errno %d", errno);
+		return;
+	}
+
+	int broadcast_permission = 1;
+	setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &broadcast_permission, sizeof(broadcast_permission));
+	struct sockaddr_in dest_addr;
+	dest_addr.sin_addr.s_addr = htonl(INADDR_BROADCAST);
+	dest_addr.sin_family = AF_INET;
+	dest_addr.sin_port = htons(9);
+
+	int err = sendto(sock, packet, sizeof(packet), 0, (struct sockaddr *)&dest_addr, sizeof(dest_addr));
+	if (err < 0) {
+		ESP_LOGE("WOL", "Failed delevering Magic Packet: errno %d", errno);
+	} else {
+		ESP_LOGW("WOL", "[WoL] Magic Packet had sucessfully broadcasting in local net");
+	}
+
+	close(sock);
+}
+
 esp_err_t telegramCheckOnce(void) {
 	char url[512];
-	snprintf(url, sizeof(url), "https://api.telegram.org/bot%s/getUpdates?limit=1", CONFIG_CUSTOM_TELEGRAM_TOKEN);
+
+	if (g_last_update_id > 0) {
+        snprintf(url, sizeof(url), 
+                 "https://api.telegram.org/bot%s/getUpdates?limit=1&timeout=50&offset=%lld&allowed_updates=[\"message\"]", 
+                 CONFIG_CUSTOM_TELEGRAM_TOKEN, (long long)(g_last_update_id + 1));
+    } else {
+        snprintf(url, sizeof(url), 
+                 "https://api.telegram.org/bot%s/getUpdates?limit=1&timeout=50&allowed_updates=[\"message\"]", 
+                 CONFIG_CUSTOM_TELEGRAM_TOKEN);
+    }
 
 	esp_http_client_config_t config = {
 		.url = url,
 		.method = HTTP_METHOD_GET,
 		.event_handler = httpClientEventHandler,
-		.timeout_ms = 6000,
+		.timeout_ms = 55000,
 		.skip_cert_common_name_check = true,
+		.crt_bundle_attach = esp_crt_bundle_attach,
+		.buffer_size = 2048,
 	};
 
 	esp_http_client_handle_t client = esp_http_client_init(&config);
@@ -87,8 +142,24 @@ esp_err_t telegramCheckOnce(void) {
 		if (statusCode == 200 && responseLen > 0) {
 			parseTelegramJson(responseBuffer);
 		}
+	} else {
+		ESP_LOGE(TAG, "HTTP Long Polling Failed: %s", esp_err_to_name(err));
+		vTaskDelay(pdMS_TO_TICKS(5000));
 	}
 
 	esp_http_client_cleanup(client);
 	return commandResult;
+}
+
+void telegram_long_polling_task(void *pvParameters) {
+	ESP_LOGI("TG_TASK", "Telegram Long Polling tasks sucessfully register at background. Starting 50sec loop.");
+
+	while(1) {
+		esp_err_t result = telegramCheckOnce();
+
+		if (result == ESP_OK) {
+			ESP_LOGW("TG_TASK", "detect [/boot] command");
+			send_wol_packet();
+		}
+	}
 }

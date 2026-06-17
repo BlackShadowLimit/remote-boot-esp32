@@ -7,9 +7,13 @@
 #include "esp_wifi_types_generic.h"
 #include "sdkconfig.h"
 #include "networks.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "telegram.h"
 
 static const char *TAG = "networks_component";
 static int s_retry_num = 0;
+static TaskHandle_t s_tg_task_handle = NULL;
 
 static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data) {
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
@@ -29,6 +33,18 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
         ip_event_got_ip_t *event = (ip_event_got_ip_t*) event_data;
         ESP_LOGI(TAG, "Successfully connected! Got IP:" IPSTR, IP2STR(&event->ip_info.ip));
         s_retry_num = 0;
+
+		if (s_tg_task_handle == NULL) {
+			ESP_LOGI(TAG, "Createing FreeRTOS Telegram Long Polling Task...");
+			xTaskCreate(
+				telegram_long_polling_task,
+				"telegram_task",
+				8192,
+				NULL,
+				5,
+				&s_tg_task_handle
+			);
+		}
     }
 }
 
