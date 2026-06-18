@@ -5,11 +5,13 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_wifi_types_generic.h"
+#include "portmacro.h"
 #include "sdkconfig.h"
 #include "networks.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "telegram.h"
+#include "system.h"
 
 static const char *TAG = "networks_component";
 static int s_retry_num = 0;
@@ -19,9 +21,10 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
         ESP_LOGI(TAG, "Wi-Fi driver started. Connecting to AP...");
         esp_wifi_connect();
-    } 
-    else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
-        if (s_retry_num < MAXIMUM_RETRY) {
+    } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
+        esp_event_post(SYS_MONITOR_EVENT_BASE, SYS_MONITOR_NET_DOWN, NULL, 0, portMAX_DELAY);
+
+		if (s_retry_num < MAXIMUM_RETRY) {
             esp_wifi_connect();
             s_retry_num++;
             ESP_LOGW(TAG, "Connect failed. Retrying to AP (%d/%d)...", s_retry_num, MAXIMUM_RETRY);
@@ -31,6 +34,8 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
     } 
     else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *event = (ip_event_got_ip_t*) event_data;
+
+		esp_event_post(SYS_MONITOR_EVENT_BASE, SYS_MONITOR_NET_UP, NULL, 0, portMAX_DELAY);
         ESP_LOGI(TAG, "Successfully connected! Got IP:" IPSTR, IP2STR(&event->ip_info.ip));
         s_retry_num = 0;
 
