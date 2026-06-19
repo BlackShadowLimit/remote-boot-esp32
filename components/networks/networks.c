@@ -22,14 +22,13 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
         ESP_LOGI(TAG, "Wi-Fi driver started. Connecting to AP...");
         esp_wifi_connect();
     } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
-        esp_event_post(SYS_MONITOR_EVENT_BASE, SYS_MONITOR_NET_DOWN, NULL, 0, portMAX_DELAY);
-
 		if (s_retry_num < MAXIMUM_RETRY) {
             esp_wifi_connect();
             s_retry_num++;
             ESP_LOGW(TAG, "Connect failed. Retrying to AP (%d/%d)...", s_retry_num, MAXIMUM_RETRY);
         } else {
             ESP_LOGE(TAG, "Failed to connect to AP after max retries.");
+			esp_event_post(SYS_MONITOR_EVENT_BASE, SYS_MONITOR_NET_DOWN, NULL, 0, portMAX_DELAY);
         }
     } 
     else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
