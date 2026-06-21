@@ -41,7 +41,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
 		if (s_tg_task_handle == NULL) {
 			ESP_LOGI(TAG, "Createing FreeRTOS Telegram Long Polling Task...");
 			xTaskCreate(
-				telegram_long_polling_task,
+				telegramLongPollingTask,
 				"telegram_task",
 				8192,
 				NULL,

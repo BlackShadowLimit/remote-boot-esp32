@@ -11,6 +11,7 @@
 #include "cJSON.h"
 #include "telegram.h" 
 #include "lwip/sockets.h"
+#include "monitor.h"
 
 static const char *TAG = "telegram_component";
 
@@ -18,6 +19,14 @@ static char responseBuffer[2048];
 static int64_t g_last_update_id = 0;
 static int responseLen = 0;
 static esp_err_t commandResult = ESP_ERR_NOT_FOUND;
+
+typedef enum {
+	CMD_NONE = 0,
+	CMD_BOOT,
+	CMD_STATUS
+} TelegramCmd_t;
+
+static TelegramCmd_t currentCommand = CMD_NONE;
 
 static esp_err_t httpClientEventHandler(esp_http_client_event_handle_t evt) {
 	if (evt -> event_id == HTTP_EVENT_ON_DATA) {
@@ -61,8 +70,13 @@ static void parseTelegramJson(const char *jsonStr) {
 
 					if (userId && (uint64_t)(userId -> valuedouble) == CONFIG_CUSTOM_TELEGRAM_USER_ID) {
 						if (strcmp(text -> valuestring, "/boot") == 0) {
-							ESP_LOGI(TAG, "Verified! Found secific command: [/boot]");
+							ESP_LOGI(TAG, "Verified! Found specific command: [/boot]");
 							commandResult = ESP_OK;
+							currentCommand = CMD_BOOT;
+						} else if (strcmp(text -> valuestring, "/status") == 0) {
+							ESP_LOGI(TAG, "Verified! Found specific command: [/status]");
+							commandResult = ESP_OK;
+							currentCommand = CMD_STATUS;
 						}
 					} else if (userId) {
 						ESP_LOGE(TAG, "Unauthorized access blocker. Stranger's ID: %lld", (long long)userId -> valuedouble);
@@ -133,6 +147,7 @@ esp_err_t telegramCheckOnce(void) {
 	esp_http_client_handle_t client = esp_http_client_init(&config);
 	responseLen = 0;
 	commandResult = ESP_ERR_NOT_FOUND;
+	currentCommand = CMD_NONE;
 	memset(responseBuffer, 0, sizeof(responseBuffer));
 
 	esp_err_t err = esp_http_client_perform(client);
@@ -151,15 +166,72 @@ esp_err_t telegramCheckOnce(void) {
 	return commandResult;
 }
 
-void telegram_long_polling_task(void *pvParameters) {
+void telegramLongPollingTask(void *pvParameters) {
 	ESP_LOGI("TG_TASK", "Telegram Long Polling tasks sucessfully register at background. Starting 50sec loop.");
 
 	while(1) {
 		esp_err_t result = telegramCheckOnce();
 
 		if (result == ESP_OK) {
-			ESP_LOGW("TG_TASK", "detect [/boot] command");
-			send_wol_packet();
+			if (currentCommand == CMD_BOOT) {
+				ESP_LOGW("TG_TASK", "detect [/boot] command");
+				telegramSendRawMessage("Wake-on-Lan Magic Packet sent.");
+				send_wol_packet();
+				monitorBootingSuccessfully();
+			} else if (currentCommand == CMD_STATUS) {
+				ESP_LOGW("TG_TASK", "deteict [/status] command");
+				char replyMsg[64];
+				int rssi = monitorGetWifiRssi();
+				snprintf(replyMsg, sizeof(replyMsg), "Bridge Wi-Fi RSSI: %d dBm", rssi);
+				telegramSendRawMessage(replyMsg);
+			}
 		}
 	}
+}
+
+void telegramSendRawMessage(const char *text) {
+	if (text == NULL) return;
+
+	char url[256];
+	char *postData = malloc(strlen(text) + 128);
+	if (postData == NULL) {
+		ESP_LOGE(TAG, "Memory usage is not suficent to sending telegram message");
+		return;
+	}
+
+	snprintf(url, sizeof(url), "https://api.telegram.org/bot%s/sendMessage", CONFIG_CUSTOM_TELEGRAM_TOKEN);
+	snprintf(postData, strlen(text) + 128, "{\"chat_id\": %lld, \"text\": \"%s\"}", CONFIG_CUSTOM_TELEGRAM_USER_ID, text);
+
+	esp_http_client_config_t config = {
+		.url = url,
+		.method = HTTP_METHOD_POST,
+		.transport_type = HTTP_TRANSPORT_OVER_SSL,
+		.skip_cert_common_name_check = true,
+		.crt_bundle_attach = esp_crt_bundle_attach,
+	};
+
+	esp_http_client_handle_t client = esp_http_client_init(&config);
+	if (client == NULL) {
+		ESP_LOGE(TAG, "Failed to initialize Http Client");
+		free(postData);
+		return;
+	}
+
+	esp_http_client_set_header(client, "Content-Type", "application/json");
+	esp_http_client_set_post_field(client, postData, strlen(postData));
+
+	esp_err_t err = esp_http_client_perform(client);
+	if (err == ESP_OK) {
+		int statusCode = esp_http_client_get_status_code(client);
+		if (statusCode == 200) {
+			ESP_LOGI(TAG, "Telegram sending message successfully, HTTP code: %d", statusCode);
+		} else {
+			ESP_LOGE(TAG, "Telegram rejecting request: %d", statusCode);
+		}
+	} else {
+		ESP_LOGE(TAG, "Failed to request https post: %s", esp_err_to_name(err));
+	}
+
+	esp_http_client_cleanup(client);
+	free(postData);
 }
