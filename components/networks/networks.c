@@ -1,21 +1,15 @@
-#include <string.h>
 #include "esp_err.h"
 #include "esp_event_base.h"
 #include "esp_wifi.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_wifi_types_generic.h"
-#include "portmacro.h"
 #include "sdkconfig.h"
 #include "networks.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "telegram.h"
 #include "system.h"
 
 static const char *TAG = "Networks";
 static int s_retry_num = 0;
-static TaskHandle_t s_tg_task_handle = NULL;
 
 static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data) {
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
@@ -37,18 +31,6 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
 		esp_event_post(SYS_MONITOR_EVENT_BASE, SYS_MONITOR_NET_UP, NULL, 0, portMAX_DELAY);
         ESP_LOGI(TAG, "[WiFi] Connection established successfully! IPv4 Address: " IPSTR, IP2STR(&event->ip_info.ip));
         s_retry_num = 0;
-
-		if (s_tg_task_handle == NULL) {
-			ESP_LOGI(TAG, "[WiFi] Creating FreeRTOS Telegram long polling task...");
-			xTaskCreate(
-				telegramLongPollingTask,
-				"telegram_task",
-				8192,
-				NULL,
-				5,
-				&s_tg_task_handle
-			);
-		}
     }
 }
 
