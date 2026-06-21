@@ -16,10 +16,10 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
         ESP_LOGI(TAG, "[WiFi] Wi-Fi driver started. Connecting to target AP...");
         esp_wifi_connect();
     } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
-		if (s_retry_num < MAXIMUM_RETRY) {
+		if (s_retry_num < 5) {
             esp_wifi_connect();
             s_retry_num++;
-            ESP_LOGW(TAG, "[WiFi] Connection failed. Retrying to AP (%d/%d)...", s_retry_num, MAXIMUM_RETRY);
+            ESP_LOGW(TAG, "[WiFi] Connection failed. Retrying to AP (%d/%d)...", s_retry_num, 5);
         } else {
             ESP_LOGE(TAG, "[WiFi] Failed to connect to AP after reaching maxium retries.");
 			esp_event_post(SYS_MONITOR_EVENT_BASE, SYS_MONITOR_NET_DOWN, NULL, 0, portMAX_DELAY);
