@@ -7,26 +7,15 @@
 #include "esp_log.h"
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h" 
-#include "sdkconfig.h"
 #include "cJSON.h"
-#include "telegram.h" 
-#include "lwip/sockets.h"
-#include "monitor.h"
+#include "telegram.h"
 
 static const char *TAG = "Telegram";
-
+static telegram_bot_config_t s_bot_config = {0};
 static char responseBuffer[2048];
 static int64_t g_last_update_id = 0;
 static int responseLen = 0;
-static esp_err_t commandResult = ESP_ERR_NOT_FOUND;
 
-typedef enum {
-	CMD_NONE = 0,
-	CMD_BOOT,
-	CMD_STATUS
-} TelegramCmd_t;
-
-static TelegramCmd_t currentCommand = CMD_NONE;
 
 static esp_err_t httpClientEventHandler(esp_http_client_event_handle_t evt) {
 	if (evt -> event_id == HTTP_EVENT_ON_DATA) {
@@ -41,7 +30,10 @@ static esp_err_t httpClientEventHandler(esp_http_client_event_handle_t evt) {
 
 static void parseTelegramJson(const char *jsonStr) {
 	cJSON *root = cJSON_Parse(jsonStr);
-	if (!root) return;
+	if (!root) {
+		ESP_LOGE(TAG, "[Bot] JSON parse failed");
+		return;
+	}
 
 	cJSON *ok = cJSON_GetObjectItem(root, "ok");
 	if (!cJSON_IsTrue(ok)) {
@@ -67,19 +59,23 @@ static void parseTelegramJson(const char *jsonStr) {
 
 				if (from && text && text -> valuestring) {
 					cJSON *userId = cJSON_GetObjectItem(from, "id");
+					
+					if (userId) {
+						uint64_t senderId = (uint64_t)userId -> valuedouble;
 
-					if (userId && (uint64_t)(userId -> valuedouble) == CONFIG_CUSTOM_TELEGRAM_USER_ID) {
-						if (strcmp(text -> valuestring, "/boot") == 0) {
-							ESP_LOGI(TAG, "[Bot] Verified access. Received command: [/boot]");
-							commandResult = ESP_OK;
-							currentCommand = CMD_BOOT;
-						} else if (strcmp(text -> valuestring, "/status") == 0) {
-							ESP_LOGI(TAG, "[Bot] Verified access. Received command: [/status]");
-							commandResult = ESP_OK;
-							currentCommand = CMD_STATUS;
+						if (senderId == s_bot_config.authenticated_user_id) {
+							if (s_bot_config.on_msg) {
+								s_bot_config.on_msg(text -> valuestring);
+							}
+						} else {
+							ESP_LOGW(TAG, "Unauthorized ID: %llu", (unsigned long long)senderId);
+
+							if (s_bot_config.on_msg) {
+								char alarmPayload[128];
+								snprintf(alarmPayload, sizeof(alarmPayload), "__ALARM__:%llu", (unsigned long long)senderId);
+        						s_bot_config.on_msg(alarmPayload);							
+							}
 						}
-					} else if (userId) {
-						ESP_LOGE(TAG, "[Bot] Unauthorized access blocked. Stranger User ID: %lld", (long long)userId -> valuedouble);
 					}
 				}
 			}
@@ -89,49 +85,17 @@ static void parseTelegramJson(const char *jsonStr) {
 	cJSON_Delete(root);
 }
 
-static void send_wol_packet(void) {
-	uint8_t target_mac[6] = {0x10, 0xFF, 0xE0, 0xC0, 0xDE, 0x97};
-	uint8_t packet[102];
-
-	memset(packet, 0xFF, 6);
-	for(int i = 0; i < 16; i++) {
-		memcpy(&packet[6 + i*6], target_mac, 6);
-	}
-
-	int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
-	if (sock < 0) {
-		ESP_LOGE(TAG, "[WoL] Failed to create socket: errno %d", errno);
-		return;
-	}
-
-	int broadcast_permission = 1;
-	setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &broadcast_permission, sizeof(broadcast_permission));
-	struct sockaddr_in dest_addr;
-	dest_addr.sin_addr.s_addr = htonl(INADDR_BROADCAST);
-	dest_addr.sin_family = AF_INET;
-	dest_addr.sin_port = htons(9);
-
-	int err = sendto(sock, packet, sizeof(packet), 0, (struct sockaddr *)&dest_addr, sizeof(dest_addr));
-	if (err < 0) {
-		ESP_LOGE(TAG, "[WoL] Failed to deliver Magic Packet: errno %d", errno);
-	} else {
-		ESP_LOGW(TAG, "[WoL] Magic Packet broadcasted successfully to local network.");
-	}
-
-	close(sock);
-}
-
-esp_err_t telegramCheckOnce(void) {
+static esp_err_t telegramCheckOnce(void) {
 	char url[512];
 
 	if (g_last_update_id > 0) {
         snprintf(url, sizeof(url), 
                  "https://api.telegram.org/bot%s/getUpdates?limit=1&timeout=50&offset=%lld&allowed_updates=[\"message\"]", 
-                 CONFIG_CUSTOM_TELEGRAM_TOKEN, (long long)(g_last_update_id + 1));
+                 s_bot_config.token, (long long)(g_last_update_id + 1));
     } else {
         snprintf(url, sizeof(url), 
                  "https://api.telegram.org/bot%s/getUpdates?limit=1&timeout=50&allowed_updates=[\"message\"]", 
-                 CONFIG_CUSTOM_TELEGRAM_TOKEN);
+                 s_bot_config.token);
     }
 
 	esp_http_client_config_t config = {
@@ -145,9 +109,12 @@ esp_err_t telegramCheckOnce(void) {
 	};
 
 	esp_http_client_handle_t client = esp_http_client_init(&config);
+	if (client == NULL) {
+		ESP_LOGE(TAG, "[Bot] Failed to initialize HTTP client");
+        return ESP_FAIL;
+	}
+
 	responseLen = 0;
-	commandResult = ESP_ERR_NOT_FOUND;
-	currentCommand = CMD_NONE;
 	memset(responseBuffer, 0, sizeof(responseBuffer));
 
 	esp_err_t err = esp_http_client_perform(client);
@@ -163,30 +130,26 @@ esp_err_t telegramCheckOnce(void) {
 	}
 
 	esp_http_client_cleanup(client);
-	return commandResult;
+	return err;
 }
 
-void telegramLongPollingTask(void *pvParameters) {
+static void telegramLongPollingTask(void *pvParameters) {
 	ESP_LOGI(TAG, "[Init] Telegram long polling task successfully started. Entering 50-second loop.");
 
 	while(1) {
-		esp_err_t result = telegramCheckOnce();
-
-		if (result == ESP_OK) {
-			if (currentCommand == CMD_BOOT) {
-				ESP_LOGI(TAG, "[Bot] Detected [/boot] command from authenticated user.");
-				telegramSendRawMessage("Wake-on-Lan Magic Packet sent.");
-				send_wol_packet();
-				monitorBootingSuccessfully();
-			} else if (currentCommand == CMD_STATUS) {
-				ESP_LOGI(TAG, "[Bot] Detected [/status] command from authenticated user.");
-				char replyMsg[64];
-				int rssi = monitorGetWifiRssi();
-				snprintf(replyMsg, sizeof(replyMsg), "Bridge Wi-Fi RSSI: %d dBm", rssi);
-				telegramSendRawMessage(replyMsg);
-			}
-		}
+		telegramCheckOnce();
 	}
+}
+
+esp_err_t initTelegramBot(const telegram_bot_config_t *config) {
+	if (config == NULL || config -> token == NULL || config -> on_msg == NULL) {
+		return ESP_ERR_INVALID_ARG;
+	}
+
+	s_bot_config = *config;
+
+	BaseType_t ret = xTaskCreate(telegramLongPollingTask, "tg_bot_task", 4096, NULL, 5, NULL);
+	return (ret == pdPASS) ? ESP_OK : ESP_FAIL;
 }
 
 void telegramSendRawMessage(const char *text) {
@@ -199,8 +162,8 @@ void telegramSendRawMessage(const char *text) {
 		return;
 	}
 
-	snprintf(url, sizeof(url), "https://api.telegram.org/bot%s/sendMessage", CONFIG_CUSTOM_TELEGRAM_TOKEN);
-	snprintf(postData, strlen(text) + 128, "{\"chat_id\": %lld, \"text\": \"%s\"}", CONFIG_CUSTOM_TELEGRAM_USER_ID, text);
+	snprintf(url, sizeof(url), "https://api.telegram.org/bot%s/sendMessage", s_bot_config.token);
+    snprintf(postData, strlen(text) + 128, "{\"chat_id\": %lld, \"text\": \"%s\"}", (long long)s_bot_config.authenticated_user_id, text);
 
 	esp_http_client_config_t config = {
 		.url = url,
