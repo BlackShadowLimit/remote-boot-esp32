@@ -1,3 +1,3 @@
 idf_component_register(SRCS "storage.c"
-					INCLUDE_DIRS "include"
+					INCLUDE_DIRS "."
 					PRIV_REQUIRES nvs_flash esp_common)
