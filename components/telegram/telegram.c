@@ -226,7 +226,7 @@ void telegramSendRawMessage(const char *text) {
 		if (statusCode == 200) {
 			ESP_LOGI(TAG, "[Bot] Telegram message sent successfully. HTTP response code: %d", statusCode);
 		} else {
-			ESP_LOGE(TAG, "[Bot] Telegram API server rejected request. HTTP response code: %d", statusCode);
+			ESP_LOGI(TAG, "[Bot] Telegram API server rejected request. HTTP response code: %d", statusCode);
 		}
 	} else {
 		ESP_LOGE(TAG, "[Bot] Failed to execute outbound HTTPS POST request: %s", esp_err_to_name(err));
