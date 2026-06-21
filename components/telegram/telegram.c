@@ -174,12 +174,12 @@ void telegramLongPollingTask(void *pvParameters) {
 
 		if (result == ESP_OK) {
 			if (currentCommand == CMD_BOOT) {
-				ESP_LOGW(TAG, "[Bot] Detected [/boot] command from authenticated user.");
+				ESP_LOGE(TAG, "[Bot] Detected [/boot] command from authenticated user.");
 				telegramSendRawMessage("Wake-on-Lan Magic Packet sent.");
 				send_wol_packet();
 				monitorBootingSuccessfully();
 			} else if (currentCommand == CMD_STATUS) {
-				ESP_LOGW(TAG, "[Bot] Detected [/status] command from authenticated user.");
+				ESP_LOGE(TAG, "[Bot] Detected [/status] command from authenticated user.");
 				char replyMsg[64];
 				int rssi = monitorGetWifiRssi();
 				snprintf(replyMsg, sizeof(replyMsg), "Bridge Wi-Fi RSSI: %d dBm", rssi);
