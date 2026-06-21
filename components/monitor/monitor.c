@@ -9,13 +9,13 @@
 #include "telegram.h"
 #include <freertos/projdefs.h>
 
-static const char *TAG = "monitor_component";
+static const char *TAG = "Monitor";
 
 
 int monitorGetWifiRssi(void) {
 	wifi_ap_record_t apInfo;
 	if (esp_wifi_sta_get_ap_info(&apInfo) != ESP_OK) {
-		ESP_LOGE(TAG, "Cannot get info of wifi");
+		ESP_LOGE(TAG, "[RSSI] Failed to get Wi-Fi station AP info");
 		return 0;
 	}
 	return apInfo.rssi;
@@ -23,7 +23,7 @@ int monitorGetWifiRssi(void) {
 }
 
 static void sshPingTask(void *pvParameters) {
-	ESP_LOGI(TAG, "Remote booting, waiting for the 20s lauching time");
+	ESP_LOGI(TAG, "[Probe] Host boot triggerd. Waiting 20 seconds for host server startup...");
 	vTaskDelay(pdMS_TO_TICKS(20000));
 
 	struct sockaddr_in destAddr = {
@@ -33,7 +33,7 @@ static void sshPingTask(void *pvParameters) {
 	};
 
 	for (int round = 1; round <= 3; round++) {
-		ESP_LOGI(TAG, "Starting round %d...", round);
+		ESP_LOGI(TAG, "[Probe] Starting connection probe round %d...", round);
 		bool roundSuccess = false;
 
 		for (int i = 1; i <=5; i++) {
@@ -72,7 +72,7 @@ static void sshPingTask(void *pvParameters) {
 
 	
 taskCleanup:
-	ESP_LOGI(TAG, "Mission complete, release the memory");
+	ESP_LOGI(TAG, "[Probe] Monitoring task finished. Releasing task resources.");
 	vTaskDelete(NULL);
 }
 

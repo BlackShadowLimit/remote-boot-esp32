@@ -13,7 +13,7 @@
 #include "lwip/sockets.h"
 #include "monitor.h"
 
-static const char *TAG = "telegram_component";
+static const char *TAG = "Telegram";
 
 static char responseBuffer[2048];
 static int64_t g_last_update_id = 0;
@@ -70,16 +70,16 @@ static void parseTelegramJson(const char *jsonStr) {
 
 					if (userId && (uint64_t)(userId -> valuedouble) == CONFIG_CUSTOM_TELEGRAM_USER_ID) {
 						if (strcmp(text -> valuestring, "/boot") == 0) {
-							ESP_LOGI(TAG, "Verified! Found specific command: [/boot]");
+							ESP_LOGI(TAG, "[Bot] Verified access. Received command: [/boot]");
 							commandResult = ESP_OK;
 							currentCommand = CMD_BOOT;
 						} else if (strcmp(text -> valuestring, "/status") == 0) {
-							ESP_LOGI(TAG, "Verified! Found specific command: [/status]");
+							ESP_LOGI(TAG, "[Bot] Verified access. Received command: [/status]");
 							commandResult = ESP_OK;
 							currentCommand = CMD_STATUS;
 						}
 					} else if (userId) {
-						ESP_LOGE(TAG, "Unauthorized access blocker. Stranger's ID: %lld", (long long)userId -> valuedouble);
+						ESP_LOGE(TAG, "[Bot] Unauthorized access blocked. Stranger User ID: %lld", (long long)userId -> valuedouble);
 					}
 				}
 			}
@@ -100,7 +100,7 @@ static void send_wol_packet(void) {
 
 	int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
 	if (sock < 0) {
-		ESP_LOGE("WOL", "Cannot create Socket: errno %d", errno);
+		ESP_LOGE(TAG, "[WoL] Failed to create socket: errno %d", errno);
 		return;
 	}
 
@@ -113,9 +113,9 @@ static void send_wol_packet(void) {
 
 	int err = sendto(sock, packet, sizeof(packet), 0, (struct sockaddr *)&dest_addr, sizeof(dest_addr));
 	if (err < 0) {
-		ESP_LOGE("WOL", "Failed delevering Magic Packet: errno %d", errno);
+		ESP_LOGE(TAG, "[WoL] Failed to deliver Magic Packet: errno %d", errno);
 	} else {
-		ESP_LOGW("WOL", "[WoL] Magic Packet had sucessfully broadcasting in local net");
+		ESP_LOGW(TAG, "[WoL] Magic Packet broadcasted successfully to local network.");
 	}
 
 	close(sock);
@@ -158,7 +158,7 @@ esp_err_t telegramCheckOnce(void) {
 			parseTelegramJson(responseBuffer);
 		}
 	} else {
-		ESP_LOGE(TAG, "HTTP Long Polling Failed: %s", esp_err_to_name(err));
+		ESP_LOGE(TAG, "[Bot] HTTP long polling request failed: %s", esp_err_to_name(err));
 		vTaskDelay(pdMS_TO_TICKS(5000));
 	}
 
@@ -167,19 +167,19 @@ esp_err_t telegramCheckOnce(void) {
 }
 
 void telegramLongPollingTask(void *pvParameters) {
-	ESP_LOGI("TG_TASK", "Telegram Long Polling tasks sucessfully register at background. Starting 50sec loop.");
+	ESP_LOGI(TAG, "[Init] Telegram long polling task successfully started. Entering 50-second loop.");
 
 	while(1) {
 		esp_err_t result = telegramCheckOnce();
 
 		if (result == ESP_OK) {
 			if (currentCommand == CMD_BOOT) {
-				ESP_LOGW("TG_TASK", "detect [/boot] command");
+				ESP_LOGW(TAG, "[Bot] Detected [/boot] command from authenticated user.");
 				telegramSendRawMessage("Wake-on-Lan Magic Packet sent.");
 				send_wol_packet();
 				monitorBootingSuccessfully();
 			} else if (currentCommand == CMD_STATUS) {
-				ESP_LOGW("TG_TASK", "deteict [/status] command");
+				ESP_LOGW(TAG, "[Bot] Detected [/status] command from authenticated user.");
 				char replyMsg[64];
 				int rssi = monitorGetWifiRssi();
 				snprintf(replyMsg, sizeof(replyMsg), "Bridge Wi-Fi RSSI: %d dBm", rssi);
@@ -195,7 +195,7 @@ void telegramSendRawMessage(const char *text) {
 	char url[256];
 	char *postData = malloc(strlen(text) + 128);
 	if (postData == NULL) {
-		ESP_LOGE(TAG, "Memory usage is not suficent to sending telegram message");
+		ESP_LOGE(TAG, "[Bot] Memory allocation failed for sending Telegram message.");
 		return;
 	}
 
@@ -212,7 +212,7 @@ void telegramSendRawMessage(const char *text) {
 
 	esp_http_client_handle_t client = esp_http_client_init(&config);
 	if (client == NULL) {
-		ESP_LOGE(TAG, "Failed to initialize Http Client");
+		ESP_LOGE(TAG, "[Bot] Failed to initialize HTTP client instance.");
 		free(postData);
 		return;
 	}
@@ -224,12 +224,12 @@ void telegramSendRawMessage(const char *text) {
 	if (err == ESP_OK) {
 		int statusCode = esp_http_client_get_status_code(client);
 		if (statusCode == 200) {
-			ESP_LOGI(TAG, "Telegram sending message successfully, HTTP code: %d", statusCode);
+			ESP_LOGI(TAG, "[Bot] Telegram message sent successfully. HTTP response code: %d", statusCode);
 		} else {
-			ESP_LOGE(TAG, "Telegram rejecting request: %d", statusCode);
+			ESP_LOGE(TAG, "[Bot] Telegram API server rejected request. HTTP response code: %d", statusCode);
 		}
 	} else {
-		ESP_LOGE(TAG, "Failed to request https post: %s", esp_err_to_name(err));
+		ESP_LOGE(TAG, "[Bot] Failed to execute outbound HTTPS POST request: %s", esp_err_to_name(err));
 	}
 
 	esp_http_client_cleanup(client);
