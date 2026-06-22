@@ -1,57 +1,64 @@
-#include "esp_log.h"
 #include "system.h"
 #include "networks.h"
+#include "telegram.h"
+#include "wol.h"
+#include "monitors.h"
+#include "esp_log.h"
+#include "sdkconfig.h"
 
-static const char *TAG = "main_app";
+static const char *TAG = "Main";
+
+static void telegramDispatcher(tg_cmd_t cmd, const char *payload) {
+	char reply[128];
+	int rssi = 0;
+
+	switch (cmd) {
+		case TG_CMD_BOOT:
+			telegramSendRawMessage("Command is recived. Sending packate... 🚀");
+			if (sendWolPacket() == ESP_OK) {
+				monitorBootingSuccessfully();
+			}
+			break;
+
+		case TG_CMD_STATUS:
+			rssi = monitorGetWifiRssi();
+			snprintf(reply, sizeof(reply), "Wifi RSSI: %d dBm", rssi);
+			telegramSendRawMessage(reply);
+			break;
+
+		case TG_CMD_ALARM_STRANGER:
+			snprintf(reply, sizeof(reply), "Detect unauthorize control. Source ID: %s", payload);
+			telegramSendRawMessage(reply);
+			break;
+
+		default:
+			break;
+	}
+}
 
 void app_main(void) {
 	ESP_LOGI(TAG, "=========================================");
-    ESP_LOGI(TAG, "   Initializing Rmote Boot Firmware...   ");
+    ESP_LOGI(TAG, "   Initializing Remote Boot Firmware...   ");
     ESP_LOGI(TAG, "=========================================");
 
 	if (initSystemCore() != ESP_OK) {
-		ESP_LOGE(TAG, "System core initialization failed! Aborting.");
-		return;
-	}
+        ESP_LOGE(TAG, "System core initialization failed! Aborting.");
+        return;
+    }
 
 	if (initWifiNetwork() != ESP_OK) {
-		ESP_LOGE(TAG, "Wi-Fi network initialization failed! Aborting");
-		return;
-	}
+        ESP_LOGE(TAG, "Wi-Fi network initialization failed! Aborting");
+        return;
+    }
 
 	ESP_LOGI(TAG, "System initialization completed successfully");
 
-	/*
-	 static void send_wol_packet(void) {
-	uint8_t target_mac[6] = {0x10, 0xFF, 0xE0, 0xC0, 0xDE, 0x97};
-	uint8_t packet[102];
+	telegram_bot_config_t bot_config = {
+        .token = CONFIG_CUSTOM_TELEGRAM_TOKEN,
+        .authenticated_user_id = CONFIG_CUSTOM_TELEGRAM_USER_ID,
+        .on_msg = telegramDispatcher
+    };
 
-	memset(packet, 0xFF, 6);
-	for(int i = 0; i < 16; i++) {
-		memcpy(&packet[6 + i*6], target_mac, 6);
-	}
-
-	int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
-	if (sock < 0) {
-		ESP_LOGE(TAG, "[WoL] Failed to create socket: errno %d", errno);
-		return;
-	}
-
-	int broadcast_permission = 1;
-	setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &broadcast_permission, sizeof(broadcast_permission));
-	struct sockaddr_in dest_addr;
-	dest_addr.sin_addr.s_addr = htonl(INADDR_BROADCAST);
-	dest_addr.sin_family = AF_INET;
-	dest_addr.sin_port = htons(9);
-
-	int err = sendto(sock, packet, sizeof(packet), 0, (struct sockaddr *)&dest_addr, sizeof(dest_addr));
-	if (err < 0) {
-		ESP_LOGE(TAG, "[WoL] Failed to deliver Magic Packet: errno %d", errno);
-	} else {
-		ESP_LOGW(TAG, "[WoL] Magic Packet broadcasted successfully to local network.");
-	}
-
-	close(sock);
-	*/
-}
+	initTelegramBot(&bot_config);
+    ESP_LOGI(TAG, "Remote boot has successfully");
 }
