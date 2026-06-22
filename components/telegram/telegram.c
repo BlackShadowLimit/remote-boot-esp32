@@ -16,6 +16,16 @@ static char responseBuffer[2048];
 static int64_t g_last_update_id = 0;
 static int responseLen = 0;
 
+typedef struct {
+	const char *cmd_str;
+	tg_cmd_t cmd_enum;
+} cmd_lookup_t;
+
+static const cmd_lookup_t g_cmd_table[] = {
+	{"/boot", TG_CMD_BOOT},
+	{"/status", TG_CMD_STATUS},
+};
+
 
 static esp_err_t httpClientEventHandler(esp_http_client_event_handle_t evt) {
 	if (evt -> event_id == HTTP_EVENT_ON_DATA) {
@@ -26,6 +36,20 @@ static esp_err_t httpClientEventHandler(esp_http_client_event_handle_t evt) {
 		}
 	}
 	return ESP_OK;
+}
+
+static tg_cmd_t matchCommand(const char *text) {
+	if (text == NULL) {
+		return TG_CMD_UNKNOWN;
+	}
+	
+	size_t table_size = sizeof(g_cmd_table) / sizeof(g_cmd_table[0]);
+	for (size_t i = 0; i < table_size; i++) {
+		if (strcmp(text, g_cmd_table[i].cmd_str) == 0) {
+			return g_cmd_table[i].cmd_enum;
+		}
+	}
+	return TG_CMD_UNKNOWN;
 }
 
 static void parseTelegramJson(const char *jsonStr) {
@@ -65,15 +89,16 @@ static void parseTelegramJson(const char *jsonStr) {
 
 						if (senderId == s_bot_config.authenticated_user_id) {
 							if (s_bot_config.on_msg) {
-								s_bot_config.on_msg(text -> valuestring);
+								tg_cmd_t cmd = matchCommand(text -> valuestring);
+								s_bot_config.on_msg(cmd, NULL);
 							}
 						} else {
 							ESP_LOGW(TAG, "Unauthorized ID: %llu", (unsigned long long)senderId);
 
 							if (s_bot_config.on_msg) {
-								char alarmPayload[128];
-								snprintf(alarmPayload, sizeof(alarmPayload), "__ALARM__:%llu", (unsigned long long)senderId);
-        						s_bot_config.on_msg(alarmPayload);							
+								char idStr[32];
+                                snprintf(idStr, sizeof(idStr), "%llu", (unsigned long long)senderId);
+                                s_bot_config.on_msg(TG_CMD_ALARM_STRANGER, idStr);
 							}
 						}
 					}
