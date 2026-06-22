@@ -6,6 +6,7 @@ typedef enum {
 	TG_CMD_UNKNOWN = 0,
 	TG_CMD_BOOT,
 	TG_CMD_STATUS,
+	TG_CMD_ALIVE,
 	TG_CMD_ALARM_STRANGER
 } tg_cmd_t;
 

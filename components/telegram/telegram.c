@@ -25,6 +25,7 @@ typedef struct {
 static const cmd_lookup_t g_cmd_table[] = {
 	{"/boot", TG_CMD_BOOT},
 	{"/status", TG_CMD_STATUS},
+	{"/alive", TG_CMD_ALIVE}
 };
 
 

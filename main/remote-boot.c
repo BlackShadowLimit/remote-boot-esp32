@@ -26,6 +26,14 @@ static void telegramDispatcher(tg_cmd_t cmd, const char *payload) {
 			snprintf(reply, sizeof(reply), "Wifi RSSI: %d dBm", rssi);
 			telegramSendRawMessage(reply);
 			break;
+		
+		case TG_CMD_ALIVE:
+			if (monitorCheckTargetPcAlive()) {
+				telegramSendRawMessage("PC Status: ONLINE 🟢");
+			} else {
+				telegramSendRawMessage("PC Status: OFFLINE 🔴");
+			}
+			break;
 
 		case TG_CMD_ALARM_STRANGER:
 			snprintf(reply, sizeof(reply), "Detect unauthorize control. Source ID: %s", payload);
