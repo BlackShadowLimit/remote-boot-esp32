@@ -36,8 +36,7 @@ static void telegramDispatcher(tg_cmd_t cmd, const char *payload) {
 			break;
 
 		case TG_CMD_ALARM_STRANGER:
-			snprintf(reply, sizeof(reply), "Detect unauthorize control. Source ID: %s", payload);
-			telegramSendRawMessage(reply);
+			ESP_LOGW("SECURITY", "Unauthorized access blocked! Payload: %s", payload);
 			break;
 
 		default:
