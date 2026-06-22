@@ -1,13 +1,13 @@
-#include "monitor.h"
+#include "monitors.h"
 #include "sdkconfig.h"
 #include "lwip/sockets.h"
 #include "lwip/netdb.h"
+#include "lwip/inet.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "esp_wifi.h"
 #include "telegram.h"
-#include <freertos/projdefs.h>
 
 static const char *TAG = "Monitor";
 
@@ -27,9 +27,9 @@ static void sshPingTask(void *pvParameters) {
 	vTaskDelay(pdMS_TO_TICKS(20000));
 
 	struct sockaddr_in destAddr = {
-		.sin_addr.s_addr = inet_addr(CONFIG_TARGET_HOST_IP),
+		.sin_addr.s_addr = inet_addr(CONFIG_CUSTOM_TARGET_HOST_IP),
 		.sin_family = AF_INET,
-		.sin_port = htons(CONFIG_TARGET_HOST_PORT)
+		.sin_port = htons(CONFIG_CUSTOM_TARGET_HOST_PORT)
 	};
 
 	for (int round = 1; round <= 3; round++) {

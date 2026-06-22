@@ -1,12 +1,12 @@
 menu "Custom Host Monitor Configuration"
 
-	config TARGET_HOST_IP
+	config CUSTOM_TARGET_HOST_IP
 		string "Target Host IP Address"
 		default "ip-address"
 		help
 			The static IP address of the wake up target
 
-	config TARGET_HOST_PORT
+	config CUSTOM_TARGET_HOST_PORT
 		int "Target Host SSH Port"
 		default 0
 		range 1 65535
