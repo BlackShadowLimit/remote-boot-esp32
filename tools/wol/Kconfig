@@ -1,6 +1,6 @@
 menu "Wake-on-Lan Configuration"
 
-	config TARGET_MAC_ADDR
+	config CUSTOM_TARGET_MAC_ADDR
 		string "Target Hardware MAC Address"
 		default "AA:BB:CC:DD:EE:FF"
 		help

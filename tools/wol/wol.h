@@ -1,3 +1,5 @@
 #pragma once
 
-void sendWolPacket(void);
+#include "esp_err.h"
+
+esp_err_t sendWolPacket(void);

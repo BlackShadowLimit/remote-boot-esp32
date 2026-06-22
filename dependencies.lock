@@ -15,6 +15,7 @@ dependencies:
     version: 6.0.1
 direct_dependencies:
 - espressif/cjson
-manifest_hash: 0c69d3c26d5af8660986f75920a13592a52aaed796aac68619f893f446555e71
+- idf
+manifest_hash: b172858c74ce88b79a34a0befc8b91acd12020339f08669f5aea43427365285f
 target: esp32
 version: 3.0.0

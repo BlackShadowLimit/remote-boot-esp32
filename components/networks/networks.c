@@ -6,12 +6,11 @@
 #include "esp_wifi_types_generic.h"
 #include "sdkconfig.h"
 #include "networks.h"
-#include "system.h"
 
 static const char *TAG = "Networks";
 static int s_retry_num = 0;
 
-static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data) {
+static void wifiEventHandler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data) {
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
         ESP_LOGI(TAG, "[WiFi] Wi-Fi driver started. Connecting to target AP...");
         esp_wifi_connect();
@@ -22,13 +21,11 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
             ESP_LOGW(TAG, "[WiFi] Connection failed. Retrying to AP (%d/%d)...", s_retry_num, 5);
         } else {
             ESP_LOGE(TAG, "[WiFi] Failed to connect to AP after reaching maxium retries.");
-			esp_event_post(SYS_MONITOR_EVENT_BASE, SYS_MONITOR_NET_DOWN, NULL, 0, portMAX_DELAY);
         }
     } 
     else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *event = (ip_event_got_ip_t*) event_data;
 
-		esp_event_post(SYS_MONITOR_EVENT_BASE, SYS_MONITOR_NET_UP, NULL, 0, portMAX_DELAY);
         ESP_LOGI(TAG, "[WiFi] Connection established successfully! IPv4 Address: " IPSTR, IP2STR(&event->ip_info.ip));
         s_retry_num = 0;
     }
@@ -43,8 +40,8 @@ esp_err_t initWifiNetwork(void) {
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
 
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler, NULL, NULL));
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &wifi_event_handler, NULL, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifiEventHandler, NULL, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &wifiEventHandler, NULL, NULL));
 
     wifi_config_t wifi_config = {
         .sta = {

@@ -1,4 +1,5 @@
 #include "system.h"
+#include "storage.h"
 #include "networks.h"
 #include "telegram.h"
 #include "wol.h"
@@ -40,6 +41,11 @@ void app_main(void) {
 	ESP_LOGI(TAG, "=========================================");
     ESP_LOGI(TAG, "   Initializing Remote Boot Firmware...   ");
     ESP_LOGI(TAG, "=========================================");
+
+	if (initNvsStorage() != ESP_OK) {
+		ESP_LOGE(TAG, "Nvs flash initialization failed! Aborting.");
+		return;
+	}
 
 	if (initSystemCore() != ESP_OK) {
         ESP_LOGE(TAG, "System core initialization failed! Aborting.");

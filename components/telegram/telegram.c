@@ -9,6 +9,7 @@
 #include "esp_crt_bundle.h" 
 #include "cJSON.h"
 #include "telegram.h"
+#include "esp_netif.h"
 
 static const char *TAG = "Telegram";
 static telegram_bot_config_t s_bot_config = {0};
@@ -161,6 +162,13 @@ static esp_err_t telegramCheckOnce(void) {
 static void telegramLongPollingTask(void *pvParameters) {
 	ESP_LOGI(TAG, "[Init] Telegram long polling task successfully started. Entering 50-second loop.");
 
+	esp_netif_t *sta_netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+	while (sta_netif == NULL || !esp_netif_is_netif_up(sta_netif)) {
+        vTaskDelay(pdMS_TO_TICKS(500));
+        sta_netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    }
+	ESP_LOGI(TAG, "[Init] Internet connection verified successfully! Entering long polling loop.");
+
 	while(1) {
 		telegramCheckOnce();
 	}
@@ -173,7 +181,7 @@ esp_err_t initTelegramBot(const telegram_bot_config_t *config) {
 
 	s_bot_config = *config;
 
-	BaseType_t ret = xTaskCreate(telegramLongPollingTask, "tg_bot_task", 4096, NULL, 5, NULL);
+	BaseType_t ret = xTaskCreate(telegramLongPollingTask, "tg_bot_task", 8192, NULL, 5, NULL);
 	return (ret == pdPASS) ? ESP_OK : ESP_FAIL;
 }
 

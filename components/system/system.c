@@ -1,3 +1,5 @@
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "esp_event.h"
 #include "esp_wifi.h"
 #include "esp_log.h"
@@ -20,7 +22,7 @@ static void watchingDogTask (void *pvParameters) {
 static void sysMonitorEventHandler(void *handler_args, esp_event_base_t event_base, int32_t event_id, void *event_data) {
 	if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
 		if (s_wd_task_handle == NULL) {
-			xTaskCreate(watchingDogTask, "sys_net_wdt", 512, NULL, 3, &s_wd_task_handle);
+			xTaskCreate(watchingDogTask, "sys_net_wdt", 1024, NULL, 3, &s_wd_task_handle);
 		}
 	} else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
 		if (s_wd_task_handle != NULL) {
